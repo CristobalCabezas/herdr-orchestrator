@@ -83,6 +83,40 @@ MAX_ROUNDS=5 REVIEWER_ARGS="--mode auto" ./herdr-orchestrator.sh "Refactor the b
 - **Private links.** Claude Code cannot open private pages such as claude.ai artifacts. Export the content (HTML, PDF, image) into the repo and reference the file path in the task.
 - **Node and other tooling.** The agents inherit the pane's shell. If your project needs a specific Node version, activate it (for example `nvm use 22`) before running the script so the tests can run.
 
+## Automatic reviews inside Claude Code
+
+`agy-review-hook.sh` runs the same review loop without panes or a separate script. When Claude finishes a turn that changed code, the hook sends the diff to `agy --print`. BLOCKER and MAJOR findings go back to Claude, which fixes them and is reviewed again, up to 3 reviews per prompt. MINOR findings are only shown to you.
+
+Register it in `~/.claude/settings.json` for both events, using the absolute path:
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "/path/to/agy-review-hook.sh", "timeout": 30 }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "/path/to/agy-review-hook.sh", "timeout": 600 }] }
+    ]
+  }
+}
+```
+
+Then turn it on in each repository where you want reviews. It is off by default because a review sends your prompt and code to Antigravity:
+
+```bash
+git config agy-review.enabled true     # on
+git config agy-review.enabled false    # off
+```
+
+To skip the review once, include `#noreview` anywhere in your prompt. Reviews resume with the next prompt, and the skipped changes are not reviewed later. The exception is when earlier changes were still waiting for a review: the next review then covers both.
+
+- It reviews what changed since you sent the prompt, including new files and commits made during the turn.
+- Changes only to Markdown, lock files, `.env*`, `*.pem` or `*.key` do not trigger a review, and those files are left out of the diff. Antigravity can still read other files in the workspace.
+- If `agy` fails, times out or returns no valid review, you see a warning and the changes are retried the next time Claude stops. A failure never counts as an approval.
+- If Claude disagrees with a finding and leaves the code as is, the hook shows you the finding and lets the turn end.
+- It never stages, commits or edits your files.
+
 ## Output files
 
 Everything lives in `.orq/`, which the script adds to `.git/info/exclude` so it is never committed.
